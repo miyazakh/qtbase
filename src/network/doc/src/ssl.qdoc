@@ -71,6 +71,31 @@
     To disable SSL support in a Qt build, configure Qt with the \c{-no-openssl}
     option.
 
+    \section2 The wolfSSL Backend
+
+    Qt can also build a TLS backend that uses
+    \l{https://www.wolfssl.com}{wolfSSL}. This backend is not built by
+    default; configure Qt with the \c{-wolfssl} option. Qt's build system
+    looks for wolfSSL's CMake package, or for its pkg-config file, so you
+    can point it at a wolfSSL installation with \c{CMAKE_PREFIX_PATH}:
+
+    \code
+        configure -wolfssl -- -D CMAKE_PREFIX_PATH=<wolfssl_dir>
+    \endcode
+
+    wolfSSL must be built with ALPN, SNI, PSK, session tickets, session
+    certificates, and \c{WOLFSSL_ALWAYS_VERIFY_CB}. QDtls is available if
+    wolfSSL is also built with DTLS. The backend supports TLS 1.2, TLS 1.3
+    and DTLS 1.2.
+
+    The plugin is called \c{qwolfsslbackend}, and its backend name is
+    \c{"wolfssl"}. If the OpenSSL backend is also available, Qt prefers it;
+    call QSslSocket::setActiveBackend() to use wolfSSL instead.
+
+    \note wolfSSL is licensed under GPLv3 or a commercial license from
+    wolfSSL Inc. Make sure that its license fits how you distribute your
+    application before you ship the \c{qwolfsslbackend} plugin.
+
     \section1 Considerations While Packaging Your Application
 
     When you package your application, you may run a tool like \l{windeployqt}. This
