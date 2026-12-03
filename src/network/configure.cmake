@@ -268,16 +268,19 @@ qt_feature("schannel" PUBLIC
     DISABLE INPUT_ssl STREQUAL 'no'
 )
 qt_feature_definition("schannel" "QT_SCHANNEL")
+# TLS backends are plugins, so ssl and dtls can also be enabled explicitly
+# for a backend that is built outside Qt.
 qt_feature("ssl" PUBLIC
     LABEL "SSL"
-    CONDITION QT_FEATURE_securetransport OR QT_FEATURE_openssl OR QT_FEATURE_schannel
+    AUTODETECT QT_FEATURE_securetransport OR QT_FEATURE_openssl OR QT_FEATURE_schannel
 )
 qt_feature_definition("ssl" "QT_NO_SSL" NEGATE VALUE "1")
 qt_feature("dtls" PUBLIC
     SECTION "Networking"
     LABEL "DTLS"
     PURPOSE "Provides a DTLS implementation"
-    CONDITION QT_FEATURE_ssl AND QT_FEATURE_openssl AND QT_FEATURE_udpsocket AND TEST_dtls
+    AUTODETECT QT_FEATURE_openssl AND TEST_dtls
+    CONDITION QT_FEATURE_ssl AND QT_FEATURE_udpsocket
 )
 qt_feature("ocsp" PUBLIC
     SECTION "Networking"
