@@ -262,6 +262,11 @@ private:
     /* Created lazily, in case QDtls is moved to another thread. */
     std::unique_ptr<TimeoutHandler> timeoutHandler;
     bool connectionWasShutdown = false;
+    /* wolfSSL_connect()/wolfSSL_accept() is running. A slot connected to
+     * pskRequired() may call abortHandshake() meanwhile; the WOLFSSL object
+     * is then freed once wolfSSL has returned. */
+    bool inNativeHandshake = false;
+    bool resetDeferred = false;
     QSslPreSharedKeyAuthenticator pskAuthenticator;
     QByteArray identityHint;
 };
