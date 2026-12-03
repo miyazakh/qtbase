@@ -69,12 +69,38 @@ void TlsCryptographWolfSSL::init(QSslSocket *qObj, QSslSocketPrivate *dObj)
     reset();
 }
 
-void TlsCryptographWolfSSL::reset()
+void TlsCryptographWolfSSL::freeSsl()
 {
+    if (inNativeHandshake) {
+        /* Called from a slot while wolfSSL is still using the object. */
+        sslFreeDeferred = ssl != nullptr;
+        return;
+    }
     if (ssl) {
         wolfSSL_free(ssl);
         ssl = nullptr;
     }
+}
+
+bool TlsCryptographWolfSSL::finishDeferredFree()
+{
+    if (!sslFreeDeferred && !contextResetDeferred)
+        return false;
+    if (sslFreeDeferred) {
+        sslFreeDeferred = false;
+        freeSsl();
+    }
+    if (contextResetDeferred) {
+        contextResetDeferred = false;
+        sslContextPointer.reset();
+        sslContextIsShared = false;
+    }
+    return true;
+}
+
+void TlsCryptographWolfSSL::reset()
+{
+    freeSsl();
     handshakeState = HandshakeState::Initial;
     certificateErrors.clear();
     sslErrors.clear();
@@ -90,18 +116,23 @@ void TlsCryptographWolfSSL::reset()
 
 void TlsCryptographWolfSSL::destroySsl()
 {
-    if (ssl) {
-        wolfSSL_free(ssl);
-        ssl = nullptr;
+    freeSsl();
+    if (inNativeHandshake) {
+        /* The PSK callbacks read the context; drop it afterwards too. */
+        contextResetDeferred = true;
+        return;
     }
     sslContextPointer.reset();
+    sslContextIsShared = false;
 }
 
 void TlsCryptographWolfSSL::checkSettingSslContext(
         std::shared_ptr<QSslContext> tlsContext)
 {
-    if (!sslContextPointer)
+    if (!sslContextPointer) {
         sslContextPointer = std::move(tlsContext);
+        sslContextIsShared = sslContextPointer != nullptr;
+    }
 }
 
 std::shared_ptr<QSslContext> TlsCryptographWolfSSL::sslContext() const
@@ -147,9 +178,14 @@ bool TlsCryptographWolfSSL::initSsl()
     const auto configuration = q->sslConfiguration();
 
     /* If no external context was set (e.g. by QHttpNetworkConnection), create
-     * a new one. */
-    if (sslContextPointer && sslContextPointer->mode() != mode)
+     * a new one. A context this socket created for an earlier connection may
+     * be left over (disconnected() keeps it while data is drained): build it
+     * again from the current configuration. */
+    if (sslContextPointer
+        && (!sslContextIsShared || sslContextPointer->mode() != mode)) {
         sslContextPointer.reset();
+        sslContextIsShared = false;
+    }
     if (!sslContextPointer) {
         sslContextPointer = QSslContext::sharedFromConfiguration(
                 mode, configuration, d->isRootsOnDemandAllowed());
@@ -513,7 +549,7 @@ void TlsCryptographWolfSSL::transmit()
 
     if (inSetAndEmitError || fatalErrorDetected)
         return;
-    if (!ssl)
+    if (!ssl || inNativeHandshake)
         return;
 
     /* Paused on sslErrors(): wait for QSslSocket::resume() / ignoreSslErrors().
@@ -555,12 +591,18 @@ bool TlsCryptographWolfSSL::doHandshake()
     QTcpSocket *plainSocket = d->plainTcpSocket();
     const bool client = d->tlsMode() == QSslSocket::SslClientMode;
 
-    const int result = client ? wolfSSL_connect(ssl) : wolfSSL_accept(ssl);
+    int result;
+    {
+        const ScopedBool inHandshake(inNativeHandshake, true);
+        result = client ? wolfSSL_connect(ssl) : wolfSSL_accept(ssl);
+    }
 
     /* A slot connected to preSharedKeyAuthenticationRequired() may have
      * aborted the connection. */
-    if (!ssl || q->state() != QAbstractSocket::ConnectedState)
+    if (finishDeferredFree() || !ssl
+        || q->state() != QAbstractSocket::ConnectedState) {
         return false;
+    }
 
     if (result != WOLFSSL_SUCCESS) {
         const int error = wolfSSL_get_error(ssl, result);
@@ -1016,7 +1058,8 @@ void TlsCryptographWolfSSL::disconnected()
     Q_ASSERT(plainSocket);
 
     shutdown = true;
-    if (ssl && (plainSocket->bytesAvailable() > 0 || hasUndecryptedData())) {
+    if (ssl && !inNativeHandshake
+        && (plainSocket->bytesAvailable() > 0 || hasUndecryptedData())) {
         /* Read as much as possible, this is likely our last chance. The
          * readBufferSize limit does not apply (design 4.1). */
         const ScopedBool draining(drainingOnDisconnect, true);

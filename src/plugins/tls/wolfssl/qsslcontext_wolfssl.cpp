@@ -581,6 +581,7 @@ QT_WARNING_POP
         setError(QSslSocket::tr("Diffie-Hellman parameters are not valid"));
         return;
     }
+#ifndef NO_DH
     if (!client && !dhParameters.isEmpty()) {
         /* QSslContext is a friend of QSslDiffieHellmanParameters. */
         const QByteArray &der = dhParameters.d->derData;
@@ -593,6 +594,7 @@ QT_WARNING_POP
                     << QTlsBackendWolfSSL::errorString(ret);
         }
     }
+#endif /* !NO_DH */
 
     /* External PSK (TLS 1.3 resumption does not use these callbacks) */
 #ifndef NO_PSK
