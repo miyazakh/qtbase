@@ -177,6 +177,12 @@ qt_config_compile_test(wolfssl
 #if !defined(WOLFSSL_ALWAYS_VERIFY_CB)
 #  error wolfSSL without WOLFSSL_ALWAYS_VERIFY_CB
 #endif
+#if !defined(HAVE_SNI)
+#  error wolfSSL without SNI (--enable-sni)
+#endif
+#if !defined(HAVE_EXT_CACHE) || defined(NO_SESSION_CACHE)
+#  error wolfSSL without session serialization (-DHAVE_EXT_CACHE)
+#endif
 
 int main(void)
 {
@@ -185,6 +191,7 @@ wolfSSL_Init();
 WOLFSSL_CTX *ctx = wolfSSL_CTX_new(wolfTLS_client_method());
 wolfSSL_CTX_SetIORecv(ctx, nullptr);
 wolfSSL_CTX_SetIOSend(ctx, nullptr);
+wolfSSL_i2d_SSL_SESSION(nullptr, nullptr);
 wolfSSL_CTX_free(ctx);
 wolfSSL_Cleanup();
     /* END TEST: */

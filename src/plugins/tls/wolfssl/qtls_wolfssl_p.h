@@ -116,6 +116,8 @@ private:
 
     bool initSsl();
     void destroySsl();
+    void freeSsl();
+    bool finishDeferredFree();
     void reset();
 
     bool doHandshake();
@@ -136,7 +138,17 @@ private:
     QSslSocketPrivate *d = nullptr;
 
     std::shared_ptr<QSslContext> sslContextPointer;
+    /* Set by checkSettingSslContext(): the context is shared with other
+     * sockets and kept when this socket starts a new connection. */
+    bool sslContextIsShared = false;
     WOLFSSL *ssl = nullptr;
+
+    /* wolfSSL_connect()/wolfSSL_accept() is running. A slot connected to
+     * preSharedKeyAuthenticationRequired() may abort the socket meanwhile;
+     * the WOLFSSL object is then freed once wolfSSL has returned. */
+    bool inNativeHandshake = false;
+    bool sslFreeDeferred = false;
+    bool contextResetDeferred = false;
 
     HandshakeState handshakeState = HandshakeState::Initial;
     VerifyMode verifyMode = VerifyMode::Collect;

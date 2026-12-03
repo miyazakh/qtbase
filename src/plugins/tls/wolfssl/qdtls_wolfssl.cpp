@@ -13,6 +13,7 @@
 #include <QtNetwork/qudpsocket.h>
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qscopedvaluerollback.h>
 
 #include <algorithm>
 #include <cstring>
@@ -751,9 +752,19 @@ bool QDtlsPrivateWolfSSL::doHandshakeStep()
         dtls.setMtu(int(qMin(dtls.dgram.size(), qsizetype(maxRecordMtu))));
 
     dtls.writeFailed = false;
-    const int result = mode == QSslSocket::SslServerMode
-            ? wolfSSL_accept(dtls.ssl)
-            : wolfSSL_connect(dtls.ssl);
+    int result;
+    {
+        const QScopedValueRollback<bool> inHandshake(inNativeHandshake, true);
+        result = mode == QSslSocket::SslServerMode ? wolfSSL_accept(dtls.ssl)
+                                                   : wolfSSL_connect(dtls.ssl);
+    }
+
+    if (resetDeferred) {
+        /* Aborted from a slot connected to pskRequired(). */
+        resetDeferred = false;
+        dtls.reset();
+        return false;
+    }
 
     if (result != WOLFSSL_SUCCESS) {
         const int error = wolfSSL_get_error(dtls.ssl, result);
@@ -1172,7 +1183,10 @@ void QDtlsPrivateWolfSSL::resetDtls()
 {
     if (timeoutHandler)
         timeoutHandler->stop();
-    dtls.reset();
+    if (inNativeHandshake)
+        resetDeferred = true; /* see doHandshakeStep() */
+    else
+        dtls.reset();
     helloAssembler.clear();
     connectionEncrypted = false;
     tlsErrors.clear();
